@@ -1,5 +1,7 @@
 # Mayanagar • City of Secrets
 
+**[Play Mayanagar in your browser](https://mayanagar-city-of-secrets.ripemoon512.chatgpt.site)**
+
 A short single-player browser campaign about a train caught between 2026 and 2099. Open index.html in a modern browser or serve it from any static host. No build step, remote assets or account required.
 
 ## Driving
