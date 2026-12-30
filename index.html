@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,user-scalable=no"
+  />
+  <title>Mayanagar • The Last Local</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      touch-action: none;
+      user-select: none;
+    }
+    body {
+      margin: 0;
+      background: #101029;
+      color: white;
+      font: 16px system-ui;
+      overflow: hidden;
+    }
+    canvas,
+    main {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    main {
+      display: grid;
+      place-content: center;
+      text-align: center;
+      background: linear-gradient(#10092833, #100928aa);
+      padding: 16px;
+    }
+    h1 {
+      font: italic 1000 clamp(38px, 10vw, 124px)/1 Arial;
+      letter-spacing: -0.07em;
+      margin: 12px 0;
+      text-shadow: 0 5px #b32e58;
+    }
+    b {
+      letter-spacing: 0.22em;
+      color: #ffdf88;
+      font-size: 13px;
+    }
+    p {
+      max-width: 450px;
+      margin: 12px auto;
+      line-height: 1.5;
+      text-shadow: 0 1px 4px black;
+    }
+    button {
+      cursor: pointer;
+      background: #ffe378;
+      border: 0;
+      border-radius: 9px;
+      color: #161027;
+      font: bold 16px system-ui;
+      padding: 16px 26px;
+    }
+    button:active {
+      transform: scale(0.96);
+    }
+    small {
+      margin: 14px;
+      color: #eee;
+    }
+    footer {
+      position: absolute;
+      left: 4%;
+      right: 4%;
+      bottom: 3%;
+      display: flex;
+      justify-content: space-between;
+    }
+    footer button {
+      background: #120f2dd9;
+      color: white;
+      border: 1px solid #fff6;
+    }
+    #shift {
+      color: #68fffa;
+    }
+    #pause {
+      position: absolute;
+      right: 10px;
+      top: 10px;
+      padding: 10px 14px;
+    }
+    [hidden] {
+      display: none;
+    }
+    @media (max-height: 500px) {
+      h1 {
+        font-size: 38px;
+        margin: 4px;
+      }
+      p,
+      small {
+        margin: 4px auto;
+        font-size: 13px;
+      }
+      button {
+        padding: 10px 20px;
+      }
+      main {
+        overflow: auto;
+      }
+    }
+  </style>
+  <canvas id="view"></canvas>
+  <footer hidden>
+    <button id="left">◀</button><button id="shift">⇄ SHIFT</button
+    ><button id="right">▶</button>
+  </footer>
+  <button id="pause" hidden>Ⅱ</button>
+  <main>
+    <b>01　/　THE LAST LOCAL</b>
+    <h1>MAYANAGAR</h1>
+    <p>
+      A train is trapped between years. Restore 8 signals before the bridge
+      disappears.
+    </p>
+    <p>
+      Steer into either gate and match its year.<br />Gold 2026 or cyan 2099. ★
+      pays double.<br />Miss a pair and lose 4 seconds.
+    </p>
+    <button id="go">START RESCUE　→</button
+    ><small>← → or A / D to steer　•　Space to shift　•　P to pause</small>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      c = $("canvas"),
+      g = c.getContext("2d"),
+      menu = $("main"),
+      gold = "#ffda69",
+      cyan = "#58fff3";
+    let w,
+      h,
+      H,
+      unit,
+      year = 0,
+      lane = 0,
+      x = 0,
+      dist = 0,
+      time,
+      score,
+      chain,
+      hits,
+      gates = [],
+      state = "intro",
+      msg = "",
+      fade = 0,
+      flash = 0,
+      best = 0,
+      audio;
+    try {
+      best = +localStorage.lastLocal || 0;
+    } catch {}
+    function resize() {
+      w = c.width = innerWidth;
+      h = c.height = innerHeight;
+      H = h * 0.39;
+      unit = Math.min(w * 0.265, h * 0.39);
+    }
+    resize();
+    onresize = resize;
+    function ping(f) {
+      if (!audio) return;
+      let o = audio.createOscillator(),
+        v = audio.createGain();
+      o.frequency.value = f;
+      o.frequency.exponentialRampToValueAtTime(
+        f * 1.6,
+        audio.currentTime + 0.15,
+      );
+      v.gain.value = 0.045;
+      v.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.22);
+      o.connect(v).connect(audio.destination);
+      o.start();
+      o.stop(audio.currentTime + 0.23);
+    }
+    function addGate(z) {
+      let a = Math.floor(Math.random() * 3) - 1,
+        b = ((a + 2 + Math.floor(Math.random() * 2)) % 3) - 1;
+      gates.push({ z, paths: [a, b], star: Math.random() < 0.5 ? 0 : 1 });
+    }
+    function run() {
+      if (!audio && window.AudioContext) audio = new AudioContext();
+      audio?.resume();
+      if (state != "paused") {
+        year = lane = x = dist = score = hits = chain = fade = flash = 0;
+        time = 34;
+        gates = [];
+        for (let i = 0; i < 5; i++) addGate(90 + i * 90);
+      }
+      state = "run";
+      menu.hidden = true;
+      $("footer").hidden = $("#pause").hidden = false;
+    }
+    function stop(mode) {
+      state = mode;
+      menu.hidden = false;
+      $("#pause").hidden = $("footer").hidden = true;
+      let won = mode == "win",
+        paused = mode == "paused";
+      if (won) {
+        score += Math.ceil(time) * 25;
+        best = Math.max(score, best);
+        try {
+          localStorage.lastLocal = best;
+        } catch {}
+      }
+      $("h1").textContent = paused
+        ? "PAUSED"
+        : won
+          ? "TRAIN SAFE"
+          : "TIME LOST";
+      $("p").textContent = paused
+        ? "The clock is stopped."
+        : won
+          ? "The last local crosses the bridge just as the two cities split apart."
+          : "The bridge vanished. Try switching years to reach the closer gate.";
+      $("p:nth-of-type(2)").textContent =
+        hits + "/8 signals  •  " + score + " points  •  Best " + best;
+      $("#go").textContent = paused ? "RESUME" : "RACE AGAIN　↻";
+    }
+    function act(k) {
+      if (state != "run") {
+        if (k == "Enter" || (state == "paused" && k == "KeyP")) run();
+        return;
+      }
+      if (k == "KeyP" || k == "Escape") return stop("paused");
+      if (k == "Space") {
+        year = 1 - year;
+        flash = 0.16;
+        ping(year ? 520 : 280);
+      }
+      if (["ArrowLeft", "KeyA"].includes(k)) lane = Math.max(-1, lane - 1);
+      if (["ArrowRight", "KeyD"].includes(k)) lane = Math.min(1, lane + 1);
+    }
+    $("#go").onclick = run;
+    for (let [id, key] of Object.entries({
+      left: "ArrowLeft",
+      right: "ArrowRight",
+      shift: "Space",
+      pause: "KeyP",
+    }))
+      $("#" + id).onpointerdown = (e) => {
+        e.preventDefault();
+        act(key);
+      };
+    onkeydown = (e) => {
+      if (e.code == "Space" || e.code == "Enter") e.preventDefault();
+      if (!e.repeat) act(e.code);
+    };
+    onblur = () => {
+      if (state == "run") stop("paused");
+    };
+    function update(dt) {
+      time -= dt;
+      dist += dt * (30 + hits * 2.3);
+      x += Math.sign(lane - x) * Math.min(Math.abs(lane - x), dt * 5);
+      fade -= dt;
+      flash -= dt;
+      if (time <= 0) return stop("lost");
+      if (dist >= gates[0].z) {
+        let a = gates.shift();
+        if (Math.abs(x - a.paths[year]) < 0.46) {
+          hits++;
+          chain++;
+          let bonus = a.star == year,
+            points = 100 * chain * (bonus ? 2 : 1);
+          score += points;
+          msg = (bonus ? "★ DOUBLE" : "LINKED") + "  +" + points;
+          ping(380 + chain * 65);
+          if (hits == 8) return stop("win");
+        } else {
+          chain = 0;
+          time -= 4;
+          msg = "MISSED   −4s";
+          ping(95);
+          if (time <= 0) return stop("lost");
+        }
+        fade = 0.85;
+        addGate(a.z + 450);
+      }
+    }
+    function rect(x, y, w, h, color) {
+      g.fillStyle = color;
+      g.fillRect(x, y, w, h);
+    }
+    function poly(color, ...p) {
+      g.fillStyle = color;
+      g.beginPath();
+      for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+      g.closePath();
+      g.fill();
+    }
+    function label(t, X, Y, size, color = "white") {
+      g.font = "900 " + size + "px system-ui";
+      g.textAlign = "center";
+      g.fillStyle = color;
+      g.fillText(t, X, Y);
+    }
+    function draw() {
+      const accent = year ? cyan : gold,
+        M = w / 2,
+        B = h * 0.79,
+        sky = g.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, year ? "#060921" : "#45235f");
+      sky.addColorStop(0.75, year ? "#5126a0" : "#ff7673");
+      sky.addColorStop(1, year ? "#ed45bb" : "#ffcd74");
+      rect(0, 0, w, h, sky);
+      g.shadowBlur = 35;
+      g.shadowColor = accent;
+      g.fillStyle = year ? "#bdfffa" : "#fff2ad";
+      g.beginPath();
+      g.arc(M, H * 0.72, Math.min(w * 0.145, h * 0.12), 0, 7);
+      g.fill();
+      g.shadowBlur = 0;
+      for (let i = 0; i < 72; i++) {
+        let X = (i * w) / 71,
+          Y =
+            H -
+            h *
+              (0.03 +
+                Math.abs(Math.sin(i * 43)) *
+                  0.44 *
+                  Math.abs(X / w - 0.5) *
+                  (year ? 1.55 : 1));
+        rect(X, Y, w / 48, H - Y + 1, i % 2 ? "#35204b" : "#241d43");
+        for (let j = Y + 5; j < H; j += 9)
+          rect(X + 2, j, w / 110, 2, year ? "#66d9ff99" : "#ffc285aa");
+      }
+      rect(0, H, w, h, "#242141");
+      for (let i = 0; i < 90; i++)
+        rect(
+          (i * 79) % w,
+          H + ((i * i) % 100) * h * 0.006,
+          w * 0.07,
+          1,
+          i % 3 ? "#745288" : accent,
+        );
+      const depth = (z) => 22 / (22 + z),
+        Y = (s) => H + (B - H) * s;
+      function strip(a, b, color) {
+        poly(
+          color,
+          M + a * unit * 0.04,
+          Y(0.04),
+          M + b * unit * 0.04,
+          Y(0.04),
+          M + b * unit * 1.6,
+          Y(1.6),
+          M + a * unit * 1.6,
+          Y(1.6),
+        );
+      }
+      strip(-1.65, 1.65, "#101328");
+      strip(-1.5, 1.5, year ? "#24204a" : "#44354c");
+      for (let side of [-1, 1]) {
+        strip(side * 1.49, side * 1.53, accent);
+        for (let z = 300 - (dist % 10); z > -7; z -= 10) {
+          let s = depth(z),
+            t = depth(z + 5),
+            a = side * 0.5 * unit;
+          poly(
+            "#fff8",
+            M + a * s,
+            Y(s),
+            M + a * t,
+            Y(t),
+            M + a * 1.055 * t,
+            Y(t),
+            M + a * 1.055 * s,
+            Y(s),
+          );
+          if (Math.round((z + dist) / 10) % 3 == 0) {
+            let X = M + side * 1.72 * unit * s,
+              L = unit * s;
+            rect(X, Y(s) - L * 1.55, 4 * s, L * 1.55, "#161327");
+            rect(X, Y(s) - L * 1.55, -side * L * 0.34, L * 0.04, accent);
+          }
+        }
+      }
+      for (let a of [...gates].reverse()) {
+        let s = depth(a.z - dist),
+          L = unit * s;
+        if (s < 0.09) continue;
+        a.paths.forEach((lane, i) => {
+          let X = M + lane * L,
+            y = Y(s),
+            color = i ? cyan : gold,
+            T = y - L * 0.95;
+          g.globalAlpha = i == year ? 1 : 0.58;
+          rect(X - L * 0.43, T, L * 0.86, L * 0.95, color + "33");
+          for (let d of [-0.43, 0.4])
+            rect(X + d * L, T, L * 0.03, L * 0.95, color);
+          rect(X - L * 0.43, T, L * 0.86, L * 0.23, color);
+          label(
+            (a.star == i ? "★ " : "") + (i ? "2099" : "2026"),
+            X,
+            T + L * 0.17,
+            L * 0.158,
+            "#12142c",
+          );
+          g.globalAlpha = 1;
+        });
+      }
+      g.save();
+      g.translate(M + x * unit, B);
+      g.scale(unit / 200, unit / 200);
+      rect(-61, -14, 122, 22, "#100c25");
+      rect(-57, -24, 18, 30, "#080818");
+      rect(39, -24, 18, 30, "#080818");
+      poly(
+        "#ff6437",
+        -61,
+        -12,
+        -58,
+        -38,
+        -33,
+        -65,
+        33,
+        -65,
+        58,
+        -38,
+        61,
+        -12,
+        48,
+        -3,
+        -48,
+        -3,
+      );
+      poly("#161735", -42, -40, -30, -60, 30, -60, 42, -40);
+      rect(-56, -32, 112, 21, "#25172d");
+      g.shadowBlur = 14;
+      g.shadowColor = accent;
+      rect(-52, -29, 104, 5, accent);
+      rect(-39, -6, 78, 3, accent);
+      g.shadowBlur = 0;
+      label("MAYA", 0, -14, 8);
+      g.restore();
+      if (state != "run") return;
+      rect(0, 0, w, 73, "#100d28e6");
+      label(
+        time.toFixed(1) + "s",
+        w * 0.14,
+        32,
+        20,
+        time < 8 ? "#ff6868" : "white",
+      );
+      label("TIME", w * 0.14, 54, 11);
+      label(hits + " / 8", M - 12, 32, 20);
+      label("SIGNALS", M - 12, 54, 11);
+      label(score, w * 0.76, 32, 18);
+      label("×" + chain + " STREAK", w * 0.76, 54, 10);
+      rect(0, 70, (w * hits) / 8, 3, accent);
+      let a = gates[0],
+        target = a.paths[year],
+        dir = ["LEFT", "MID", "RIGHT"];
+      rect(M - 125, 84, 250, 47, "#110e29e8");
+      label(
+        (year ? "2099" : "2026") +
+          "  →  " +
+          dir[target + 1] +
+          (a.star == year ? " ★" : "") +
+          "   •   " +
+          Math.ceil(a.z - dist) +
+          " m",
+        M,
+        104,
+        15,
+        accent,
+      );
+      label(
+        "SHIFT  →  " +
+          dir[a.paths[1 - year] + 1] +
+          (a.star != year ? " ★" : ""),
+        M,
+        122,
+        11,
+        year ? gold : cyan,
+      );
+      if (fade > 0) label(msg, M, 157, 18);
+      if (flash > 0) {
+        g.globalAlpha = flash * 2;
+        rect(0, 0, w, h, accent);
+        g.globalAlpha = 1;
+      }
+    }
+    let last = performance.now();
+    function frame(now) {
+      let dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (state == "run") update(dt);
+      draw();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</html>
