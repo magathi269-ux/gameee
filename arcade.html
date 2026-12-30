@@ -1,0 +1,1176 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,user-scalable=no"
+  />
+  <title>Mayanagar • The Last Local</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      touch-action: none;
+      user-select: none;
+    }
+    body {
+      margin: 0;
+      background: #101029;
+      color: white;
+      font: 16px system-ui;
+      overflow: hidden;
+    }
+    canvas,
+    main {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    main {
+      display: grid;
+      place-content: center;
+      text-align: center;
+      background: linear-gradient(#10092833, #100928aa);
+      padding: 16px;
+    }
+    h1 {
+      font: italic 1000 clamp(38px, 10vw, 124px)/1 Arial;
+      letter-spacing: -0.07em;
+      margin: 12px 0;
+      text-shadow: 0 5px #b32e58;
+    }
+    b {
+      letter-spacing: 0.22em;
+      color: #ffdf88;
+      font-size: 13px;
+    }
+    p {
+      max-width: 450px;
+      margin: 12px auto;
+      line-height: 1.5;
+      text-shadow: 0 1px 4px black;
+    }
+    button {
+      cursor: pointer;
+      background: #ffe378;
+      border: 0;
+      border-radius: 9px;
+      color: #161027;
+      font: bold 16px system-ui;
+      padding: 16px 26px;
+    }
+    button:active {
+      transform: scale(0.96);
+    }
+    small {
+      margin: 14px;
+      color: #eee;
+    }
+    footer {
+      position: absolute;
+      left: 4%;
+      right: 4%;
+      bottom: 3%;
+      display: flex;
+      justify-content: space-between;
+    }
+    footer button {
+      background: #120f2dd9;
+      color: white;
+      border: 1px solid #fff6;
+    }
+    #shift {
+      color: #68fffa;
+    }
+    #pause {
+      position: absolute;
+      right: 10px;
+      top: 10px;
+      padding: 10px 14px;
+    }
+    [hidden] {
+      display: none;
+    }
+    @media (max-height: 500px) {
+      h1 {
+        font-size: 38px;
+        margin: 4px;
+      }
+      p,
+      small {
+        margin: 4px auto;
+        font-size: 13px;
+      }
+      button {
+        padding: 10px 20px;
+      }
+      main {
+        overflow: auto;
+      }
+    }
+    main {
+      background: #0b0824cc;
+      overflow: auto;
+      align-content: safe center;
+      touch-action: pan-y;
+    }
+    main * {
+      touch-action: pan-y;
+    }
+    h1 {
+      font-size: clamp(28px, 8vw, 82px);
+      text-transform: uppercase;
+    }
+    #garage {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    #garage button,
+    #home {
+      background: #211d40;
+      color: white;
+      border: 1px solid #ffffff35;
+      font-size: 14px;
+      padding: 10px;
+    }
+    #garage button:disabled {
+      opacity: 0.55;
+    }
+    #home {
+      margin-top: 6px;
+    }
+    #pad {
+      position: absolute;
+      bottom: 12px;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      gap: 5px;
+    }
+    #pad button {
+      width: 17%;
+      max-width: 86px;
+      padding: 15px 0;
+      background: #363556;
+      color: white;
+    }
+    #pad button:last-child {
+      background: #60fbea;
+      color: #151532;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-height: 450px) {
+      #pad {
+        justify-content: space-between;
+      }
+      #pad button {
+        max-width: 60px;
+      }
+    }
+  </style>
+  <canvas id="view"></canvas>
+  <footer hidden>
+    <button id="left">◀</button><button id="shift">⇄ SHIFT</button
+    ><button id="right">▶</button>
+  </footer>
+  <button id="pause" hidden>II</button>
+  <div id="pad" hidden>
+    <button>←</button><button>↑</button><button>↓</button><button>→</button
+    ><button>Shift</button>
+  </div>
+  <main>
+    <b>01　/　THE LAST LOCAL</b>
+    <h1>MAYANAGAR</h1>
+    <p>
+      A train is trapped between years. Restore 8 signals before the bridge
+      disappears.
+    </p>
+    <p>
+      Steer into either gate and match its year.<br />Gold 2026 or cyan 2099. ★
+      pays double.<br />Miss a pair and lose 4 seconds.
+    </p>
+    <div id="garage" hidden></div>
+    <button id="go">START RESCUE　→</button
+    ><small>← → or A / D to steer　•　Space to shift　•　P to pause</small>
+    <button id="home">CITY MENU</button>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      c = $("canvas"),
+      g = c.getContext("2d"),
+      menu = $("main"),
+      gold = "#ffda69",
+      cyan = "#58fff3";
+    let w,
+      h,
+      H,
+      unit,
+      year = 0,
+      lane = 0,
+      x = 0,
+      dist = 0,
+      time,
+      score,
+      chain,
+      hits,
+      gates = [],
+      state = "intro",
+      msg = "",
+      fade = 0,
+      flash = 0,
+      best = 0,
+      audio;
+    try {
+      best = +localStorage.lastLocal || 0;
+    } catch {}
+    function resize() {
+      w = c.width = innerWidth;
+      h = c.height = innerHeight;
+      H = h * 0.39;
+      unit = Math.min(w * 0.265, h * 0.39);
+    }
+    resize();
+    onresize = resize;
+    function ping(f) {
+      if (!audio) return;
+      let o = audio.createOscillator(),
+        v = audio.createGain();
+      o.frequency.value = f;
+      o.frequency.exponentialRampToValueAtTime(
+        f * 1.6,
+        audio.currentTime + 0.15,
+      );
+      v.gain.value = 0.045;
+      v.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.22);
+      o.connect(v).connect(audio.destination);
+      o.start();
+      o.stop(audio.currentTime + 0.23);
+    }
+    function addGate(z) {
+      let a = Math.floor(Math.random() * 3) - 1,
+        b = ((a + 2 + Math.floor(Math.random() * 2)) % 3) - 1;
+      gates.push({ z, paths: [a, b], star: Math.random() < 0.5 ? 0 : 1 });
+    }
+    function run() {
+      if (!audio && window.AudioContext) audio = new AudioContext();
+      audio?.resume();
+      if (state != "paused") {
+        year = lane = x = dist = score = hits = chain = fade = flash = 0;
+        time = 34;
+        gates = [];
+        for (let i = 0; i < 5; i++) addGate(90 + i * 90);
+      }
+      state = "run";
+      menu.hidden = true;
+      $("footer").hidden = $("#pause").hidden = false;
+    }
+    function stop(mode) {
+      if (level) {
+        state = "paused";
+        screen(
+          "PAUSED",
+          missions[level][0],
+          "The clock is stopped.",
+          "RESUME",
+          start,
+        );
+        return;
+      }
+      state = mode;
+      menu.hidden = false;
+      $("#pause").hidden = $("footer").hidden = true;
+      let won = mode == "win",
+        paused = mode == "paused";
+      if (won) {
+        save.open = Math.max(save.open, 1);
+        score += Math.ceil(time) * 25;
+        best = Math.max(score, best);
+        save.records[0] = best + " pts";
+        persist();
+        try {
+          localStorage.lastLocal = best;
+        } catch {}
+      }
+      $("h1").textContent = paused
+        ? "PAUSED"
+        : won
+          ? "TRAIN SAFE"
+          : "TIME LOST";
+      $("p").textContent = paused
+        ? "The clock is stopped."
+        : won
+          ? "The last local crosses the bridge just as the two cities split apart."
+          : "The bridge vanished. Try switching years to reach the closer gate.";
+      $("p:nth-of-type(2)").textContent =
+        hits + "/8 signals  •  " + score + " points  •  Best " + best;
+      $("#go").textContent = paused
+        ? "RESUME"
+        : won
+          ? "NEXT CHAPTER →"
+          : "RACE AGAIN　↻";
+      go.onclick = won ? () => choose(1) : start;
+    }
+    function act(k) {
+      if (state != "run") {
+        if (k == "Enter" || (state == "paused" && k == "KeyP")) go.click();
+        return;
+      }
+      if (k == "KeyP" || k == "Escape") return stop("paused");
+      if (level) return steer(k);
+      if (k == "Space") {
+        year = 1 - year;
+        flash = 0.16;
+        ping(year ? 520 : 280);
+      }
+      if (["ArrowLeft", "KeyA"].includes(k)) lane = Math.max(-1, lane - 1);
+      if (["ArrowRight", "KeyD"].includes(k)) lane = Math.min(1, lane + 1);
+    }
+    $("#go").onclick = run;
+    for (let [id, key] of Object.entries({
+      left: "ArrowLeft",
+      right: "ArrowRight",
+      shift: "Space",
+      pause: "KeyP",
+    }))
+      $("#" + id).onpointerdown = (e) => {
+        e.preventDefault();
+        act(key);
+      };
+    onkeydown = (e) => {
+      if (e.code == "Space" || e.code == "Enter") e.preventDefault();
+      if (!e.repeat) act(e.code);
+    };
+    onblur = () => {
+      if (state == "run") stop("paused");
+    };
+    function update(dt) {
+      time -= dt;
+      dist += dt * (30 + hits * 2.3);
+      x += Math.sign(lane - x) * Math.min(Math.abs(lane - x), dt * 5);
+      fade -= dt;
+      flash -= dt;
+      if (time <= 0) return stop("lost");
+      if (dist >= gates[0].z) {
+        let a = gates.shift();
+        if (Math.abs(x - a.paths[year]) < 0.46) {
+          hits++;
+          chain++;
+          let bonus = a.star == year,
+            points = 100 * chain * (bonus ? 2 : 1);
+          score += points;
+          msg = (bonus ? "★ DOUBLE" : "LINKED") + "  +" + points;
+          ping(380 + chain * 65);
+          if (hits == 8) return stop("win");
+        } else {
+          chain = 0;
+          time -= 4;
+          msg = "MISSED   −4s";
+          ping(95);
+          if (time <= 0) return stop("lost");
+        }
+        fade = 0.85;
+        addGate(a.z + 450);
+      }
+    }
+    function rect(x, y, w, h, color) {
+      g.fillStyle = color;
+      g.fillRect(x, y, w, h);
+    }
+    function poly(color, ...p) {
+      g.fillStyle = color;
+      g.beginPath();
+      for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+      g.closePath();
+      g.fill();
+    }
+    function label(t, X, Y, size, color = "white") {
+      g.font = "900 " + size + "px system-ui";
+      g.textAlign = "center";
+      g.fillStyle = color;
+      g.fillText(t, X, Y);
+    }
+    function draw() {
+      const accent = year ? cyan : gold,
+        M = w / 2,
+        B = h * 0.79,
+        sky = g.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, year ? "#060921" : "#45235f");
+      sky.addColorStop(0.75, year ? "#5126a0" : "#ff7673");
+      sky.addColorStop(1, year ? "#ed45bb" : "#ffcd74");
+      rect(0, 0, w, h, sky);
+      g.shadowBlur = 35;
+      g.shadowColor = accent;
+      g.fillStyle = year ? "#bdfffa" : "#fff2ad";
+      g.beginPath();
+      g.arc(M, H * 0.72, Math.min(w * 0.145, h * 0.12), 0, 7);
+      g.fill();
+      g.shadowBlur = 0;
+      for (let i = 0; i < 72; i++) {
+        let X = (i * w) / 71,
+          Y =
+            H -
+            h *
+              (0.03 +
+                Math.abs(Math.sin(i * 43)) *
+                  0.44 *
+                  Math.abs(X / w - 0.5) *
+                  (year ? 1.55 : 1));
+        rect(X, Y, w / 48, H - Y + 1, i % 2 ? "#35204b" : "#241d43");
+        for (let j = Y + 5; j < H; j += 9)
+          rect(X + 2, j, w / 110, 2, year ? "#66d9ff99" : "#ffc285aa");
+      }
+      rect(0, H, w, h, "#242141");
+      for (let i = 0; i < 90; i++)
+        rect(
+          (i * 79) % w,
+          H + ((i * i) % 100) * h * 0.006,
+          w * 0.07,
+          1,
+          i % 3 ? "#745288" : accent,
+        );
+      const depth = (z) => 22 / (22 + z),
+        Y = (s) => H + (B - H) * s;
+      function strip(a, b, color) {
+        poly(
+          color,
+          M + a * unit * 0.04,
+          Y(0.04),
+          M + b * unit * 0.04,
+          Y(0.04),
+          M + b * unit * 1.6,
+          Y(1.6),
+          M + a * unit * 1.6,
+          Y(1.6),
+        );
+      }
+      strip(-1.65, 1.65, "#101328");
+      strip(-1.5, 1.5, year ? "#24204a" : "#44354c");
+      for (let side of [-1, 1]) {
+        strip(side * 1.49, side * 1.53, accent);
+        for (let z = 300 - (dist % 10); z > -7; z -= 10) {
+          let s = depth(z),
+            t = depth(z + 5),
+            a = side * 0.5 * unit;
+          poly(
+            "#fff8",
+            M + a * s,
+            Y(s),
+            M + a * t,
+            Y(t),
+            M + a * 1.055 * t,
+            Y(t),
+            M + a * 1.055 * s,
+            Y(s),
+          );
+          if (Math.round((z + dist) / 10) % 3 == 0) {
+            let X = M + side * 1.72 * unit * s,
+              L = unit * s;
+            rect(X, Y(s) - L * 1.55, 4 * s, L * 1.55, "#161327");
+            rect(X, Y(s) - L * 1.55, -side * L * 0.34, L * 0.04, accent);
+          }
+        }
+      }
+      for (let a of [...gates].reverse()) {
+        let s = depth(a.z - dist),
+          L = unit * s;
+        if (s < 0.09) continue;
+        a.paths.forEach((lane, i) => {
+          let X = M + lane * L,
+            y = Y(s),
+            color = i ? cyan : gold,
+            T = y - L * 0.95;
+          g.globalAlpha = i == year ? 1 : 0.58;
+          rect(X - L * 0.43, T, L * 0.86, L * 0.95, color + "33");
+          for (let d of [-0.43, 0.4])
+            rect(X + d * L, T, L * 0.03, L * 0.95, color);
+          rect(X - L * 0.43, T, L * 0.86, L * 0.23, color);
+          label(
+            (a.star == i ? "★ " : "") + (i ? "2099" : "2026"),
+            X,
+            T + L * 0.17,
+            L * 0.158,
+            "#12142c",
+          );
+          g.globalAlpha = 1;
+        });
+      }
+      g.save();
+      g.translate(M + x * unit, B);
+      g.scale(unit / 200, unit / 200);
+      rect(-61, -14, 122, 22, "#100c25");
+      rect(-57, -24, 18, 30, "#080818");
+      rect(39, -24, 18, 30, "#080818");
+      poly(
+        colors[save.paint],
+        -61,
+        -12,
+        -58,
+        -38,
+        -33,
+        -65,
+        33,
+        -65,
+        58,
+        -38,
+        61,
+        -12,
+        48,
+        -3,
+        -48,
+        -3,
+      );
+      poly("#161735", -42, -40, -30, -60, 30, -60, 42, -40);
+      rect(-56, -32, 112, 21, "#25172d");
+      g.shadowBlur = 14;
+      g.shadowColor = accent;
+      rect(-52, -29, 104, 5, accent);
+      rect(-39, -6, 78, 3, accent);
+      g.shadowBlur = 0;
+      label("MAYA", 0, -14, 8);
+      g.restore();
+      if (state != "run") return;
+      rect(0, 0, w, 73, "#100d28e6");
+      label(
+        time.toFixed(1) + "s",
+        w * 0.14,
+        32,
+        20,
+        time < 8 ? "#ff6868" : "white",
+      );
+      label("TIME", w * 0.14, 54, 11);
+      label(hits + " / 8", M - 12, 32, 20);
+      label("SIGNALS", M - 12, 54, 11);
+      label(score, w * 0.76, 32, 18);
+      label("×" + chain + " STREAK", w * 0.76, 54, 10);
+      rect(0, 70, (w * hits) / 8, 3, accent);
+      let a = gates[0],
+        target = a.paths[year],
+        dir = ["LEFT", "MID", "RIGHT"];
+      rect(M - 125, 84, 250, 47, "#110e29e8");
+      label(
+        (year ? "2099" : "2026") +
+          "  →  " +
+          dir[target + 1] +
+          (a.star == year ? " ★" : "") +
+          "   •   " +
+          Math.ceil(a.z - dist) +
+          " m",
+        M,
+        104,
+        15,
+        accent,
+      );
+      label(
+        "SHIFT  →  " +
+          dir[a.paths[1 - year] + 1] +
+          (a.star != year ? " ★" : ""),
+        M,
+        122,
+        11,
+        year ? gold : cyan,
+      );
+      if (fade > 0) label(msg, M, 157, 18);
+      if (flash > 0) {
+        g.globalAlpha = flash * 2;
+        rect(0, 0, w, h, accent);
+        g.globalAlpha = 1;
+      }
+    }
+    const missions = [
+      [
+        "The Last Local",
+        "Restore eight train signals. Move left or right and shift to match the year on either gate. Stars double your points.",
+      ],
+      [
+        "Ghost Driver",
+        "The train arrived with an empty cab. Follow its driver through five beacons. Finish in 24 seconds. Race the pink car for a personal best. On a rematch it replays your fastest finish.",
+      ],
+      [
+        "Monsoon Protocol",
+        "The driver left a flood warning. Open all four pumps in any order. Flooded roads slow you down in 2026. Shift to cross above the water.",
+      ],
+      [
+        "Midnight Dabbawala",
+        "A lunchbox on the train holds a letter dated 2099. Pick up and deliver three boxes in order. Your shift is locked while carrying each box.",
+      ],
+      [
+        "Skyfall",
+        "The letter predicts a bridge collapse. Collect the four supports in sequence. Each road you leave falls away in that year. Shift to escape.",
+      ],
+      [
+        "The Missing City",
+        "A neighbourhood has vanished from the map. Find four hidden recordings. The radar gives the distance in blocks to the nearest recording in your year.",
+      ],
+      [
+        "Zero Hour",
+        "The driver is your future self. Recover three keys, then choose the station in gold to seal the rift or cyan to keep both cities connected.",
+      ],
+      [
+        "Free Drive",
+        "Explore both cities without a clock. Find six rooftop stars hidden across both years.",
+      ],
+    ];
+    const colors = ["#ff6437", "#b8ff50", "#ed75ff", "#fff4d6"];
+    let save = { open: 0, records: [], paint: 0, ends: [], stars: [] };
+    try {
+      Object.assign(save, JSON.parse(localStorage.mayaCity || "{}"));
+    } catch {}
+    function persist() {
+      try {
+        localStorage.mayaCity = JSON.stringify(save);
+      } catch {}
+    }
+    let level = 0,
+      car,
+      dir,
+      next,
+      targets,
+      elapsed,
+      trail,
+      broken,
+      notice,
+      wait,
+      limit,
+      stage,
+      heading;
+    const pad = $("#pad"),
+      home = $("#home"),
+      garage = $("#garage"),
+      go = $("#go");
+    const directions = [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ];
+    function screen(title, story, detail, action, callback) {
+      menu.hidden = false;
+      pad.hidden = $("footer").hidden = $("#pause").hidden = true;
+      $("h1").textContent = title;
+      $("p").textContent = story;
+      $("p:nth-of-type(2)").textContent = detail;
+      go.textContent = action;
+      go.onclick = callback;
+      garage.hidden = true;
+      home.hidden = false;
+      $("small").textContent = level
+        ? "Arrows / WASD to drive · Space to shift · P to pause"
+        : "← → steer · Space to shift · P to pause";
+    }
+    function choose(i) {
+      level = i;
+      state = "brief";
+      year = 0;
+      $("b").textContent =
+        "MAYANAGAR　 /　" + (i === 7 ? "EXPLORE" : "CHAPTER 0" + (i + 1));
+      screen(
+        missions[i][0],
+        missions[i][1],
+        i
+          ? "Tap a direction to drive continuously. Queue turns before junctions. Match the marker’s year. Red bars block roads in the current year."
+          : "Miss a gate pair and lose four seconds.",
+        "START　→",
+        start,
+      );
+    }
+    function hub() {
+      state = "hub";
+      level = year = 0;
+      $("b").textContent =
+        "CITY OF SECRETS　 /　" + save.ends.length + " OF 2 ENDINGS";
+      screen("MAYANAGAR", "", "", "CONTINUE", () => choose(save.open));
+      home.hidden = true;
+      garage.hidden = false;
+      garage.replaceChildren();
+      $("p").textContent = "Select a chapter or explore the city.";
+      $("small").textContent = "Paint colours unlock as you finish chapters.";
+      missions.forEach(([name], i) => {
+        let btn = document.createElement("button");
+        btn.disabled = i > save.open && i < 7;
+        btn.textContent =
+          (i === 7 ? "✦ " : "0" + (i + 1) + "　") +
+          name +
+          "　" +
+          (btn.disabled
+            ? "🔒"
+            : i === 7
+              ? save.stars.length + "/6"
+              : save.records[i] || "→");
+        btn.onclick = () => choose(i);
+        garage.append(btn);
+      });
+      let paint = document.createElement("button");
+      paint.textContent = "CHANGE PAINT　◆";
+      paint.style.color = colors[save.paint];
+      paint.onclick = () => {
+        save.paint =
+          (save.paint + 1) % Math.min(4, 1 + Math.ceil(save.open / 2));
+        persist();
+        hub();
+      };
+      garage.append(paint);
+    }
+    home.onclick = hub;
+    if (save.open) hub();
+    else {
+      go.onclick = start;
+      home.textContent = "CITY MENU";
+    }
+    function start() {
+      if (!level) return run();
+      if (!audio && window.AudioContext) audio = new AudioContext();
+      audio?.resume();
+      if (state !== "paused") {
+        car = [2, 2];
+        dir = next = -1;
+        heading = 0;
+        year = elapsed = stage = wait = 0;
+        notice = "";
+        trail = [];
+        broken = new Set();
+        limit = [0, 24, 31, 36, 32, 65, 30, Infinity][level];
+        targets = [
+          null,
+          [
+            [4, 2, 0],
+            [4, 0, 1],
+            [1, 0, 0],
+            [1, 4, 1],
+            [4, 4, 0],
+          ],
+          [
+            [0, 0, 0],
+            [4, 0, 1],
+            [4, 4, 0],
+            [0, 4, 1],
+          ],
+          [
+            [0, 2, 0],
+            [0, 0, 0],
+            [3, 0, 1],
+            [3, 3, 1],
+            [1, 4, 0],
+            [4, 1, 0],
+          ],
+          [
+            [4, 4, 1],
+            [0, 4, 0],
+            [4, 0, 1],
+            [0, 0, 0],
+          ],
+          [
+            [0, 1, 1],
+            [3, 4, 0],
+            [4, 2, 1],
+            [1, 0, 0],
+          ],
+          [
+            [2, 0, 1],
+            [0, 3, 0],
+            [4, 4, 1],
+          ],
+          [
+            [0, 0, 0],
+            [0, 4, 1],
+            [4, 3, 0],
+            [2, 1, 1],
+            [1, 3, 0],
+            [4, 0, 1],
+          ],
+        ][level];
+        if (level === 7)
+          targets = targets.filter((t) => !save.stars.includes(t.join()));
+      }
+      state = "run";
+      menu.hidden = true;
+      pad.hidden = $("#pause").hidden = false;
+    }
+    function finish(won) {
+      state = won ? "win" : "lost";
+      let title = won ? "LINKED" : "TIME LOST",
+        detail = "Try another route. Queue your turns early.",
+        result = elapsed.toFixed(2) + " s";
+      if (won) {
+        save.open = Math.max(save.open, Math.min(6, level + 1));
+        let record =
+          level === 1
+            ? elapsed < (save.ghostTime || 24)
+            : !save.records[level] || elapsed < parseFloat(save.records[level]);
+        if (level === 1) title = record ? "NEW BEST" : "FINISHED";
+        if (record) {
+          save.records[level] = result;
+          if (level === 1) {
+            save.ghost = trail;
+            save.ghostTime = elapsed;
+          }
+        }
+        detail = [
+          "",
+          "The ghost drops a radio. A voice warns you about the rising tide.",
+          "The market is dry. A courier hands you three silver lunchboxes.",
+          "The last recipient opens a letter in your handwriting. “Save the bridge.”",
+          "The bridge holds. Across the bay, a whole district goes dark.",
+          "Four voices become one. It’s you, calling from the last local.",
+          "",
+        ][level];
+        if (level === 6) {
+          if (!save.ends.includes(year)) save.ends.push(year);
+          title = year ? "TWIN CITIES" : "HOME AGAIN";
+          detail = year
+            ? "Two trains roll in, 73 years apart. You and your older self trade keys. Tomorrow the line opens to everyone."
+            : "The rift closes. Your future self fades from the mirror. At dawn the driver steps off the train, young again.";
+          result += "　·　" + save.ends.length + "/2 endings";
+        }
+        persist();
+        ping(760);
+      }
+      screen(
+        title,
+        detail,
+        result,
+        won && level < 6 ? "NEXT CHAPTER →" : "PLAY AGAIN",
+        won && level < 6 ? () => choose(level + 1) : start,
+      );
+    }
+    function say(s) {
+      notice = s;
+      wait = 1.35;
+    }
+    function steer(k) {
+      let d = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].indexOf(k);
+      if (d < 0) d = ["KeyD", "KeyS", "KeyA", "KeyW"].indexOf(k);
+      if (d >= 0) next = d;
+      if (k === "Space") {
+        if (level === 3 && stage % 2) return say("Deliver before shifting");
+        year = 1 - year;
+        ping(year ? 520 : 290);
+      }
+    }
+    for (let [i, btn] of [...pad.children].entries())
+      btn.onpointerdown = (e) => {
+        e.preventDefault();
+        act(["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight", "Space"][i]);
+      };
+    const edge = (a, b, d) => [
+      a + directions[d][0] / 2,
+      b + directions[d][1] / 2,
+    ];
+    function blocked([a, b], y = year) {
+      return (
+        a < 0 ||
+        b < 0 ||
+        a > 4 ||
+        b > 4 ||
+        broken.has([a, b, y].join()) ||
+        (level !== 1 &&
+          level !== 3 &&
+          (y
+            ? ["1.5,1", "3,2.5", "0.5,3"]
+            : ["2.5,2", "1,1.5", "3.5,3"]
+          ).includes([a, b].join()))
+      );
+    }
+    const range = (t) => Math.abs(car[0] - t[0]) + Math.abs(car[1] - t[1]);
+    function collect() {
+      let any = [2, 5, 7].includes(level) || (level === 6 && stage === 3);
+      let i = targets.findIndex(
+        (t, j) => (any || !j) && range(t) < 0.001 && year === t[2],
+      );
+      if (i < 0) return;
+      let t = targets.splice(i, 1)[0];
+      stage++;
+      ping(410 + stage * 70);
+      if (level === 7) {
+        save.stars.push(t.join());
+        persist();
+        say(
+          targets.length
+            ? "★ Found " + save.stars.length + "/6"
+            : "All stars found!",
+        );
+        return;
+      }
+      if (level === 6 && stage === 3) {
+        targets = [
+          [2, 2, 0],
+          [2, 2, 1],
+        ];
+        say("Choose the final year");
+        return;
+      }
+      if (!targets.length || (level === 6 && stage === 4)) return finish(true);
+      say(
+        level === 3 && stage % 2
+          ? "Box aboard · shift locked"
+          : "Signal recovered",
+      );
+    }
+    function drive(dt) {
+      wait -= dt;
+      elapsed += dt;
+      if (elapsed >= limit) return finish(false);
+      if (level === 1 && trail.length <= elapsed * 20)
+        trail.push([...car, year]);
+      let junction = car.every(Number.isInteger);
+      if (junction) {
+        collect();
+        if (state !== "run") return;
+        if (next >= 0 && !blocked(edge(...car, next))) {
+          dir = next;
+          next = -1;
+        }
+        if (dir >= 0 && blocked(edge(...car, dir))) dir = -1;
+        if (dir >= 0 && level === 4)
+          broken.add([...edge(...car, dir), year].join());
+      }
+      if (dir < 0) return;
+      heading = dir;
+      let axis = dir % 2,
+        sign = directions[dir][axis],
+        v = car[axis];
+      let speed = level === 2 && !year ? 0.72 : 1.6;
+      car[axis] =
+        sign > 0
+          ? Math.min(Math.floor(v) + 1, v + dt * speed)
+          : Math.max(Math.ceil(v) - 1, v - dt * speed);
+    }
+    function city() {
+      let u = Math.min(w / 5.15, (h - 155) / 5.15),
+        X = w / 2 - 2 * u,
+        Y = (h - 4 * u) / 2 + 5,
+        A = year ? cyan : gold;
+      rect(0, 0, w, h, year ? "#080f2d" : "#272045");
+      for (let i = 0; i < 90; i++)
+        rect((i * 73 + elapsed * 9) % w, (i * i) % h, 28, 1, "#76bafa42");
+      g.save();
+      g.translate(X, Y);
+      g.scale(u, u);
+      for (let i = 0; i < 7; i++) {
+        let a = ((i * 1.27 + elapsed * 0.14) % 6) - 1,
+          b = i % 2 ? 4.65 : -0.68;
+        poly(
+          "#f88760",
+          a,
+          b,
+          a + 0.42,
+          b,
+          a + 0.31,
+          b + 0.1,
+          a + 0.08,
+          b + 0.1,
+        );
+        rect(a + 0.09, b - 0.09, 0.18, 0.09, "#ffe8bd");
+      }
+      rect(-0.27, -0.27, 4.54, 4.54, "#14182b");
+      for (let i = 0; i < 5; i++) {
+        rect(i - 0.17, -0.2, 0.34, 4.4, "#41435b");
+        rect(-0.2, i - 0.17, 4.4, 0.34, "#41435b");
+        for (let j = 0; j < 4; j++) {
+          for (let n = 1; n < 5; n++) {
+            rect(i, j + n * 0.2, 0.014, 0.08, "#ffffff66");
+            rect(j + n * 0.2, i, 0.08, 0.014, "#ffffff66");
+          }
+          if (i < 4) {
+            let kind = (i * 4 + j) % 5;
+            if (kind === 0) {
+              rect(i + 0.19, j + 0.19, 0.62, 0.62, "#175153");
+              for (let k = 0; k < 6; k++) {
+                g.beginPath();
+                g.arc(
+                  i + 0.31 + (k % 2) * 0.33,
+                  j + 0.3 + Math.floor(k / 2) * 0.19,
+                  0.095,
+                  0,
+                  7,
+                );
+                g.fillStyle = year ? "#19b6ac" : "#73ad65";
+                g.fill();
+              }
+              continue;
+            }
+            if (kind === 2) {
+              rect(i + 0.2, j + 0.21, 0.6, 0.58, "#472943");
+              for (let k = 0; k < 7; k++)
+                rect(
+                  i + 0.22 + k * 0.08,
+                  j + 0.26,
+                  0.08,
+                  0.24,
+                  k % 2 ? "#ffeabf" : year ? "#d050ff" : "#fd5657",
+                );
+              label("BAZAAR", i + 0.5, j + 0.69, 0.115, A);
+              continue;
+            }
+            if (kind === 3) {
+              rect(
+                i + 0.19,
+                j + 0.19,
+                0.62,
+                0.62,
+                year ? "#184687" : "#ad5356",
+              );
+              g.strokeStyle = A;
+              g.lineWidth = 0.018;
+              g.beginPath();
+              g.arc(i + 0.5, j + 0.5, 0.245, 0, 7);
+              g.stroke();
+              label("H", i + 0.5, j + 0.59, 0.27, A);
+              continue;
+            }
+            let base = year ? "#234072" : "#995474";
+            rect(i + 0.2, j + 0.22, 0.6, 0.59, "#08091c");
+            rect(i + 0.2, j + 0.18, 0.6, 0.58, base);
+            for (let k = 0; k < 3; k++) {
+              rect(
+                i + 0.24 + k * 0.18,
+                j + 0.24,
+                0.14,
+                0.45,
+                year ? "#131c46" : "#633754",
+              );
+              for (let r = 0; r < 4; r++)
+                rect(
+                  i + 0.26 + k * 0.18,
+                  j + 0.27 + r * 0.1,
+                  0.09,
+                  0.03,
+                  (i + j + r + k) % 3 ? A : base,
+                );
+            }
+          }
+        }
+      }
+      for (let i = 0; i < 5; i++)
+        for (let j = 0; j < 5; j++)
+          for (let d = 0; d < 2; d++) {
+            let [a, b] = edge(i, j, d);
+            if (a <= 4 && b <= 4 && blocked([a, b]))
+              rect(
+                a - (d ? 0.17 : 0.045),
+                b - (d ? 0.045 : 0.17),
+                d ? 0.34 : 0.09,
+                d ? 0.09 : 0.34,
+                "#ff4666",
+              );
+          }
+      targets.forEach(([a, b, y], i) => {
+        if (
+          (level === 5 && Math.abs(car[0] - a) + Math.abs(car[1] - b) > 0.95) ||
+          (level === 7 && y !== year)
+        )
+          return;
+        if (i && ![2, 5, 7].includes(level)) return;
+        let color = y ? cyan : gold;
+        g.beginPath();
+        g.arc(a, b, 0.22 + 0.025 * Math.sin(elapsed * 6), 0, 7);
+        g.fillStyle = color;
+        g.fill();
+        label(
+          level === 7
+            ? "★"
+            : level === 6 && stage === 3
+              ? "?"
+              : y
+                ? "99"
+                : "26",
+          a,
+          b + 0.065,
+          0.19,
+          "#101124",
+        );
+      });
+      function vehicle(a, b, d, color) {
+        g.save();
+        g.translate(a, b);
+        g.rotate((d * Math.PI) / 2);
+        rect(-0.18, -0.1, 0.36, 0.2, "#080918");
+        rect(-0.16, -0.085, 0.32, 0.17, color);
+        rect(-0.08, -0.07, 0.15, 0.14, "#1d2044");
+        rect(0.135, -0.08, 0.035, 0.16, "white");
+        rect(-0.18, -0.07, 0.035, 0.14, "#ff2244");
+        g.restore();
+      }
+      if (level === 1) {
+        let path = [
+            [2, 2],
+            [4, 2],
+            [4, 0],
+            [1, 0],
+            [1, 4],
+            [4, 4],
+          ],
+          n = (elapsed / 24) * 5,
+          i = Math.min(4, Math.floor(n));
+        let ghost =
+          save.ghost?.[
+            Math.min(save.ghost.length - 1, Math.floor(elapsed * 20))
+          ] || path[i].map((v, k) => v + (path[i + 1][k] - v) * (n - i));
+        vehicle(ghost[0], ghost[1], 0, "#ff54bc");
+      }
+      vehicle(...car, heading, colors[save.paint]);
+      g.restore();
+      if (level === 2)
+        for (let i = 0; i < 85; i++)
+          rect((i * 47) % w, (i * 73 + elapsed * 410) % h, 1, 12, "#96deff77");
+      let t = targets[0],
+        radar = Math.min(...targets.filter((t) => t[2] === year).map(range));
+      label(
+        (year ? "2099" : "2026") + "   /   " + missions[level][0].toUpperCase(),
+        w / 2 - 12,
+        25,
+        14,
+        A,
+      );
+      let hint =
+        level === 5
+          ? "Radar " + (isFinite(radar) ? radar.toFixed(1) : "— shift")
+          : level === 7
+            ? save.stars.length + "/6 stars"
+            : level === 6 && stage === 3
+              ? "26 seal · 99 connect"
+              : level === 2
+                ? targets.length + " pumps"
+                : (level === 3
+                    ? stage % 2
+                      ? "Deliver"
+                      : "Pick up"
+                    : "Target") +
+                  " " +
+                  (t?.[2] ? "2099" : "2026");
+      label(
+        hint +
+          (level === 7
+            ? ""
+            : "   •   " + Math.max(0, limit - elapsed).toFixed(1) + " s"),
+        w / 2,
+        50,
+        16,
+      );
+      label(
+        wait > 0
+          ? notice
+          : next >= 0
+            ? "Queued " + ["→", "↓", "←", "↑"][next]
+            : dir < 0
+              ? "Choose a direction"
+              : "",
+        w / 2,
+        h - 79,
+        14,
+        A,
+      );
+    }
+    let last = performance.now();
+    function frame(now) {
+      let dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (state === "run") level ? drive(dt) : update(dt);
+      if (level && state === "run") city();
+      else draw();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</html>
